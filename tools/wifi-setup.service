@@ -1,0 +1,14 @@
+# Wi-Fi setup page + fallback hotspot for the rover (see tools/wifi_setup.py).
+# Install with:  sudo bash tools/install_wifi_setup.sh
+[Unit]
+Description=Rover Wi-Fi setup page and fallback hotspot
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/rover/wifi_setup.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

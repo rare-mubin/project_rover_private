@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover monitor</title>
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --text:#1d2330; --muted:#677083; --line:#dfe2e8;
+          --ok:#1f8a4c; --warn:#b26a00; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--text);
+         background:var(--bg); display:flex; height:100vh; }
+  #view { flex:1; position:relative; min-width:0; }
+  canvas { width:100%; height:100%; display:block; background:#cdcdcd; cursor:grab; }
+  canvas:active { cursor:grabbing; }
+  #tools { position:absolute; top:10px; left:10px; display:flex; gap:6px; flex-wrap:wrap; }
+  #toast { position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:7px 10px;
+           border-radius:6px; background:var(--panel); border:1px solid var(--line); display:none; }
+  #toast.ok { display:block; border-color:var(--ok); } #toast.bad { display:block; border-color:var(--bad); }
+  #hint { position:absolute; top:50px; left:10px; padding:5px 9px; border-radius:6px; background:#2a5bd7;
+          color:#fff; display:none; }
+  .nav-only { display:none; } body.nav .nav-only { display:revert; }
+  #stopBtn { width:100%; margin-top:8px; padding:10px; font-weight:700; background:var(--bad); color:#fff;
+             border-color:var(--bad); }
+  #rooms .room { display:flex; align-items:center; gap:6px; padding:3px 0; }
+  #rooms .room span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #rooms .room button { padding:3px 9px; }
+  #spd { width:100%; margin:4px 0 0; }
+  .addroom { display:flex; gap:6px; margin-top:6px; }
+  .addroom input { flex:1; min-width:0; font:inherit; padding:5px 7px; border:1px solid var(--line); border-radius:6px; }
+  button, a.btn { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:6px;
+                  background:var(--panel); color:var(--text); cursor:pointer; text-decoration:none; }
+  button.on { background:#2a5bd7; color:#fff; border-color:#2a5bd7; }
+  aside { width:280px; background:var(--panel); border-left:1px solid var(--line); padding:14px;
+          overflow-y:auto; }
+  h1 { font-size:16px; margin:0 0 10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
+  .row { display:flex; justify-content:space-between; padding:2px 0; }
+  .row span:last-child { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  #safety { padding:6px 8px; border-radius:6px; background:#eef6f0; }
+  #safety.active { background:#fff4e0; }
+  .legend { height:10px; border-radius:3px; margin:4px 0 2px;
+            background:linear-gradient(90deg, hsl(120,70%,42%), hsl(60,85%,45%), hsl(0,75%,48%)); }
+  .small { font-size:12px; color:var(--muted); }
+  #alerts div { color:var(--bad); font-size:12px; }
+  @media (max-width: 700px) { body { flex-direction:column; } aside { width:auto; height:40vh; border-left:0;
+                                border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="view">
+  <canvas id="c"></canvas>
+  <div id="tools">
+    <button id="fit">Fit map</button>
+    <button id="follow">Follow robot</button>
+    <button id="airBtn" class="on">Air dots</button>
+    <button id="saveBtn">Save map</button>
+    <button id="pointBtn" class="nav-only">Go to point</button>
+    <button id="findBtn" class="nav-only">Find position</button>
+  </div>
+  <div id="hint"></div>
+  <div id="toast"></div>
+</div>
+<aside>
+  <h1>Rover monitor</h1>
+  <div id="safety">Safety: ok</div>
+
+  <div class="nav-only">
+    <h2>Navigation</h2>
+    <div class="row"><span>Localization</span><span id="locQ">–</span></div>
+    <div class="row"><span>Status</span><span id="navStatus">idle</span></div>
+    <div class="row"><span>Target</span><span id="navTarget">–</span></div>
+    <div class="row"><span>Distance left</span><span id="navDist">–</span></div>
+    <div class="row"><span>Speed</span><span id="spdVal">–</span></div>
+    <input id="spd" type="range" min="0.08" max="0.22" step="0.01" value="0.15">
+    <div class="row small"><span>slow</span><span id="spdNote"></span><span>fast</span></div>
+    <button id="stopBtn">STOP</button>
+    <h2>Rooms</h2>
+    <div id="rooms"></div>
+    <div class="addroom"><input id="roomName" placeholder="name, e.g. Lab 2" maxlength="30">
+      <button id="addRoom">Add here</button></div>
+    <p class="small">"Add here" saves where the robot is now, facing the way it faces.</p>
+  </div>
+
+  <h2>Robot</h2>
+  <div class="row"><span>Frame</span><span id="frame">–</span></div>
+  <div class="row"><span>Position</span><span id="pos">–</span></div>
+  <div class="row"><span>Heading</span><span id="hdg">–</span></div>
+
+  <h2>Air</h2>
+  <div class="row"><span>Air index</span><span id="aidx">–</span></div>
+  <div class="row"><span>Temperature</span><span id="temp">–</span></div>
+  <div class="row"><span>Humidity</span><span id="hum">–</span></div>
+  <div class="row"><span>Pressure</span><span id="hpa">–</span></div>
+  <div class="legend"></div>
+  <div class="row small"><span>1.0 clean</span><span>1.5</span><span>2.0 alarm</span></div>
+  <div id="alerts"></div>
+  <p class="small"><span id="nsamples">0</span> air samples · <a href="/air.csv">download CSV</a></p>
+
+  <h2>Data</h2>
+  <div class="row"><span>LiDAR scan</span><span id="ageScan">–</span></div>
+  <div class="row"><span>Map update</span><span id="ageMap">–</span></div>
+  <div class="row"><span>Air reading</span><span id="ageAir">–</span></div>
+  <div class="row"><span>Web link</span><span id="ageWeb">–</span></div>
+  <p class="small">Drag to move, wheel to zoom. Grey = unknown, white = free, black = wall.
+     Red dots = LiDAR scan, blue line = path, green dashes = Nav2 plan, purple = rooms.</p>
+</aside>
+
+<script>
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let S = null, mapImg = null, mapVersion = -1, lastOk = 0;
+let view = { scale: 80, cx: 0, cy: 0 };        // pixels per metre; world point at the canvas centre
+let follow = false, showAir = true, fitted = false;
+
+function resize() {
+  const r = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * r; cv.height = cv.clientHeight * r;
+  ctx.setTransform(r, 0, 0, r, 0, 0); draw();
+}
+window.addEventListener("resize", resize);
+
+const W = () => cv.clientWidth, H = () => cv.clientHeight;
+const toPx = (x, y) => [W() / 2 + (x - view.cx) * view.scale, H() / 2 - (y - view.cy) * view.scale];
+
+function fit() {
+  const m = S && S.map;
+  if (m) {
+    const w = m.w * m.res, h = m.h * m.res;
+    view.cx = m.x0 + w / 2; view.cy = m.y0 + h / 2;
+    view.scale = Math.min(W() / w, H() / h) * 0.9;
+  } else if (S && S.pose) { view.cx = S.pose.x; view.cy = S.pose.y; view.scale = 80; }
+  draw();
+}
+
+function airColor(v) {        // 1.0 green -> 2.0 red
+  const t = Math.max(0, Math.min(1, v - 1.0));
+  return `hsl(${120 - 120 * t}, 75%, 45%)`;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W(), H());
+  if (!S) return;
+  const m = S.map;
+  if (m && mapImg && S.pose && m.frame === S.pose.frame) {
+    const [px, py] = toPx(m.x0, m.y0 + m.h * m.res);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(mapImg, px, py, m.w * m.res * view.scale, m.h * m.res * view.scale);
+  }
+  // 1 m grid
+  ctx.strokeStyle = "rgba(0,0,0,0.06)"; ctx.lineWidth = 1;
+  const x0 = Math.floor(view.cx - W() / 2 / view.scale), x1 = Math.ceil(view.cx + W() / 2 / view.scale);
+  const y0 = Math.floor(view.cy - H() / 2 / view.scale), y1 = Math.ceil(view.cy + H() / 2 / view.scale);
+  if (x1 - x0 < 200) {
+    for (let x = x0; x <= x1; x++) { const [a] = toPx(x, 0); ctx.beginPath(); ctx.moveTo(a, 0); ctx.lineTo(a, H()); ctx.stroke(); }
+    for (let y = y0; y <= y1; y++) { const [, b] = toPx(0, y); ctx.beginPath(); ctx.moveTo(0, b); ctx.lineTo(W(), b); ctx.stroke(); }
+  }
+  if (showAir) for (const [x, y, v] of S.air_samples) {
+    const [a, b] = toPx(x, y);
+    ctx.fillStyle = airColor(v); ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.arc(a, b, Math.max(4, Math.min(12, 0.04 * view.scale)), 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (S.trail.length > 1) {
+    ctx.strokeStyle = "#2a5bd7"; ctx.lineWidth = 2; ctx.beginPath();
+    S.trail.forEach(([x, y], i) => { const [a, b] = toPx(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
+    ctx.stroke();
+  }
+  if (S.plan && S.plan.length > 1) {
+    ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.beginPath();
+    S.plan.forEach(([x, y], i) => { const [a, b] = toPx(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (S.pose && S.pose.frame === "map") for (const r of (S.rooms || [])) {
+    const [a, b] = toPx(r.x, r.y), [c, d] = toPx(r.x + 0.2 * Math.cos(r.yaw), r.y + 0.2 * Math.sin(r.yaw));
+    ctx.strokeStyle = "#7c3aed"; ctx.fillStyle = "#7c3aed"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(a, b, 6, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+    ctx.font = "600 12px system-ui, sans-serif"; ctx.fillText(r.name, a + 9, b - 8);
+  }
+  if (clickDrag) {
+    const [a, b] = clickDrag.start, [c, d] = clickDrag.end;
+    ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(a, b, 7, 0, 7); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+  }
+  ctx.fillStyle = "#e0262f";
+  for (const [x, y] of S.scan) { const [a, b] = toPx(x, y); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
+  if (S.pose) {                // robot: 26.5 x 22 cm outline with a heading line
+    const p = S.pose, c = Math.cos(p.th), s = Math.sin(p.th);
+    const pts = [[0.1325, 0.11], [0.1325, -0.11], [-0.1325, -0.11], [-0.1325, 0.11]]
+      .map(([u, v]) => toPx(p.x + u * c - v * s, p.y + u * s + v * c));
+    ctx.fillStyle = "rgba(42,91,215,0.35)"; ctx.strokeStyle = "#173c9a"; ctx.lineWidth = 2;
+    ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    const [ax, ay] = toPx(p.x, p.y), [bx, by] = toPx(p.x + 0.25 * c, p.y + 0.25 * s);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  }
+}
+
+function setAge(id, age, okBelow) {
+  const el = document.getElementById(id);
+  if (age === null || age === undefined) { el.textContent = "none"; el.className = "bad"; return; }
+  el.textContent = age < 1 ? "live" : age.toFixed(0) + " s ago";
+  el.className = age < okBelow ? "ok" : (age < okBelow * 3 ? "warn" : "bad");
+}
+
+function panel() {
+  const p = S.pose;
+  document.getElementById("frame").textContent = p ? p.frame : "no position yet";
+  document.getElementById("pos").textContent = p ? `${p.x.toFixed(2)}, ${p.y.toFixed(2)} m` : "–";
+  document.getElementById("hdg").textContent = p ? `${(p.th * 180 / Math.PI).toFixed(0)}°` : "–";
+  const a = S.air, idx = document.getElementById("aidx");
+  idx.textContent = a.index !== undefined ? a.index.toFixed(2) : "–";
+  idx.className = a.index === undefined ? "" : a.index >= 2 ? "bad" : a.index >= 1.5 ? "warn" : "ok";
+  document.getElementById("temp").textContent = a.temp !== undefined ? `${a.temp.toFixed(1)} °C` : "–";
+  document.getElementById("hum").textContent = a.hum !== undefined ? `${a.hum.toFixed(0)} %` : "–";
+  document.getElementById("hpa").textContent = a.hpa !== undefined ? `${a.hpa.toFixed(1)} hPa` : "–";
+  document.getElementById("nsamples").textContent = S.air_samples.length;
+  document.getElementById("alerts").innerHTML = S.alerts.map(t => `<div>${t.replace(/[<>&]/g, "")}</div>`).join("");
+  const sf = document.getElementById("safety");
+  sf.textContent = "Safety: " + (S.safety || "ok"); sf.className = S.safety ? "active" : "";
+  document.body.classList.toggle("nav", !!S.allow_commands);
+  if (S.loc) {
+    const q = document.getElementById("locQ"), L = S.loc;
+    q.textContent = L.std_xy === null ? "no estimate yet" : `${L.quality} (±${L.std_xy.toFixed(2)} m, ±${L.std_yaw_deg.toFixed(0)}°)`;
+    q.className = { good: "ok", fair: "warn", poor: "bad" }[L.quality] || "";
+  }
+  if (S.nav) {
+    const st = document.getElementById("navStatus");
+    st.textContent = S.nav.status;
+    st.className = { arrived: "ok", driving: "warn", sending: "warn", failed: "bad", rejected: "bad" }[S.nav.status] || "";
+    document.getElementById("navTarget").textContent = S.nav.target || "–";
+    document.getElementById("navDist").textContent =
+      S.nav.status === "driving" && S.nav.dist !== null ? `${S.nav.dist.toFixed(2)} m · ${S.nav.time} s` : "–";
+  }
+  if (S.nav_speed) {
+    const v = S.nav_speed.v, sl = document.getElementById("spd");
+    if (!spdDragging) sl.value = v;
+    if (!spdDragging) document.getElementById("spdVal").textContent = spdText(v);
+    document.getElementById("spdNote").textContent = S.nav_speed.note;
+  }
+  const roomsKey = JSON.stringify(S.rooms || []);
+  if (roomsKey !== panel.roomsKey) {
+    panel.roomsKey = roomsKey;
+    const box = document.getElementById("rooms");
+    box.innerHTML = (S.rooms || []).length ? "" : '<p class="small">No rooms yet.</p>';
+    for (const r of S.rooms || []) {
+      const div = document.createElement("div"); div.className = "room";
+      const label = document.createElement("span"); label.textContent = r.name;
+      const go = document.createElement("button"); go.textContent = "Go";
+      go.onclick = () => post("/nav/room", { name: r.name });
+      const del = document.createElement("button"); del.textContent = "×"; del.title = "delete";
+      del.onclick = () => { if (confirm(`Delete room "${r.name}"?`)) post("/rooms/delete", { name: r.name }); };
+      div.append(label, go, del); box.append(div);
+    }
+  }
+  setAge("ageScan", S.age.scan, 1); setAge("ageMap", S.age.map, 10); setAge("ageAir", S.age.air, 3);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/state.json", { cache: "no-store" });
+    S = await r.json(); lastOk = Date.now();
+    if (S.map && S.map.version !== mapVersion) {
+      const img = new Image();
+      img.onload = () => { mapImg = img; if (!fitted) { fitted = true; fit(); } draw(); };
+      img.src = "/map.png?v=" + S.map.version;
+      mapVersion = S.map.version;
+    }
+    if (!fitted && !S.map && S.pose) { fitted = true; fit(); }
+    if (follow && S.pose) { view.cx = S.pose.x; view.cy = S.pose.y; }
+    panel(); draw();
+  } catch (e) { /* the Jetson is not reachable: shown below */ }
+  const web = document.getElementById("ageWeb"), lost = (Date.now() - lastOk) / 1000;
+  web.textContent = lost < 2 ? "connected" : "LOST"; web.className = lost < 2 ? "ok" : "bad";
+  setTimeout(poll, 250);
+}
+
+// pan and zoom
+let drag = null;
+const canvasXY = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener("mousedown", e => {
+  if (clickMode) { const p = canvasXY(e); clickDrag = { start: p, end: p }; return; }
+  drag = [e.clientX, e.clientY];
+});
+window.addEventListener("mouseup", e => {
+  drag = null;
+  if (!clickDrag) return;
+  const [a, b] = clickDrag.start, [c, d] = clickDrag.end, [x, y] = toWorld(a, b);
+  const th = Math.hypot(c - a, d - b) > 8 ? Math.atan2(-(d - b), c - a) : (S && S.pose ? S.pose.th : 0);
+  post("/nav/goal", { x, y, th });
+  clickDrag = null; setMode(clickMode); draw();
+});
+window.addEventListener("mousemove", e => {
+  if (clickDrag) { clickDrag.end = canvasXY(e); draw(); return; }
+  if (!drag) return;
+  view.cx -= (e.clientX - drag[0]) / view.scale; view.cy += (e.clientY - drag[1]) / view.scale;
+  drag = [e.clientX, e.clientY]; follow = false; document.getElementById("follow").className = ""; draw();
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const k = e.deltaY < 0 ? 1.15 : 1 / 1.15, r = cv.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const wx = view.cx + (mx - W() / 2) / view.scale, wy = view.cy - (my - H() / 2) / view.scale;
+  view.scale = Math.max(5, Math.min(2000, view.scale * k));
+  view.cx = wx - (mx - W() / 2) / view.scale; view.cy = wy + (my - H() / 2) / view.scale; draw();
+}, { passive: false });
+document.getElementById("fit").onclick = fit;
+document.getElementById("follow").onclick = e => { follow = !follow; e.target.className = follow ? "on" : ""; };
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(body || {}) });
+    const j = await r.json(); toast(j.msg, j.ok); return j.ok;
+  } catch (err) { toast("Could not reach the Jetson: " + err, false); return false; }
+}
+// navigation speed slider: shows the value while dragging, sends it on release
+let spdDragging = false;
+const spdText = v => `${(+v).toFixed(2)} m/s (${Math.round(v / 0.451 * 100)} %)`;
+const spd = document.getElementById("spd");
+spd.addEventListener("input", () => { spdDragging = true; document.getElementById("spdVal").textContent = spdText(spd.value); });
+spd.addEventListener("change", async () => { await post("/nav/speed", { v: +spd.value }); spdDragging = false; });
+document.getElementById("stopBtn").onclick = () => post("/nav/cancel");
+document.getElementById("addRoom").onclick = async () => {
+  const n = document.getElementById("roomName");
+  if (await post("/rooms/add", { name: n.value })) n.value = "";
+};
+// click tools: press where the robot should be, drag the way it should face, release
+let clickMode = null, clickDrag = null;
+function setMode(m) {
+  clickMode = clickMode === m ? null : m;
+  document.getElementById("pointBtn").className = "nav-only" + (clickMode === "point" ? " on" : "");
+  const h = document.getElementById("hint");
+  h.textContent = clickMode === "point" ? "Press the goal, drag the way the robot should face, release" : "";
+  h.style.display = clickMode ? "block" : "none";
+}
+document.getElementById("pointBtn").onclick = () => setMode("point");
+document.getElementById("findBtn").onclick = () => {
+  if (confirm("Find position: the robot will turn once in place. Is the space around it clear?")) post("/nav/localize");
+};
+const toWorld = (px, py) => [view.cx + (px - W() / 2) / view.scale, view.cy - (py - H() / 2) / view.scale];
+function toast(text, ok) {
+  const t = document.getElementById("toast");
+  t.textContent = text; t.className = ok ? "ok" : "bad";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.className = "", 12000);
+}
+document.getElementById("saveBtn").onclick = async e => {
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  const name = prompt("Save the map as (letters, digits, - and _):",
+    `floor_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`);
+  if (name === null) return;
+  e.target.disabled = true; e.target.textContent = "Saving…";
+  await post("/save_map", { name });
+  e.target.disabled = false; e.target.textContent = "Save map";
+};
+document.getElementById("airBtn").onclick = e => { showAir = !showAir; e.target.className = showAir ? "on" : ""; draw(); };
+
+resize(); poll();
+</script>
+</body>
+</html>

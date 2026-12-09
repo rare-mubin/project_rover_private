@@ -1,0 +1,16 @@
+# Keeps the RPLIDAR A1M8 motor off while no program uses the LiDAR (see tools/lidar_motor_hold.py).
+# Install once:
+#   sudo cp tools/lidar-motor-hold.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now lidar-motor-hold
+[Unit]
+Description=Hold the RPLIDAR A1M8 motor off while the LiDAR is idle
+After=multi-user.target
+
+[Service]
+User=rare
+ExecStart=/usr/bin/python3 /home/rare/Documents/project_rover/tools/lidar_motor_hold.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
