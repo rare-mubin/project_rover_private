@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Write a Nav2 map (.pgm + .yaml) of the simulation's fake room, for testing
-navigation.launch.py with sim:=true (the fake robot starts at the map origin).
+"""Write a Nav2 map (.pgm + .yaml) of the simulation's fake room, for testing navigation
+without hardware (the fake robot starts at the map origin). Use a test map folder, so the
+real ~/maps (and its last_map) stays untouched:
 
-    python3 tests/make_sim_map.py /tmp/simroom      ->  /tmp/simroom.pgm, /tmp/simroom.yaml
+    python3 tests/make_sim_map.py /tmp/simmaps/simroom
+    ros2 launch rover_bridge rover.launch.py sim:=true map_dir:=/tmp/simmaps log_dir:=/tmp/simlogs
 """
 import os
 import sys

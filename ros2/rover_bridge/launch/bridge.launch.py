@@ -1,4 +1,5 @@
-"""Start the rover bridge, the LiDAR driver and the sensor positions (static TF).
+"""The rover bridge, the sensor positions (static TF) and optionally the LiDAR driver.
+rover.launch.py includes this (without the LiDAR). Alone it is for tests and troubleshooting:
 
     ros2 launch rover_bridge bridge.launch.py                 # real robot
     ros2 launch rover_bridge bridge.launch.py sim:=true       # fake boards, no LiDAR
@@ -71,8 +72,7 @@ def generate_launch_description():
             }]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution(
-                [FindPackageShare("sllidar_ros2"), "launch", "sllidar_a1_launch.py"])),
-            launch_arguments={"serial_port": "/dev/ttyUSB0", "frame_id": "laser"}.items(),
+                [FindPackageShare("rover_bridge"), "launch", "lidar.launch.py"])),
             condition=IfCondition(PythonExpression(["'", lidar, "' == 'true' and '", sim, "' != 'true'"]))),
         *[static_tf(name, *pose) for name, pose in SENSOR_FRAMES.items()],
         static_tf("laser", *LIDAR_XYZ, PythonExpression(

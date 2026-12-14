@@ -16,9 +16,17 @@ is `/dev/ttyUSB0`.
   heading hold, stall protection, 3 s command timeout. Calibrated: cpr 1496, maxcps 3158,
   `einv` on wheels 2 and 4.
 - `firmware/uno_sensors/uno_sensors.ino`: 4 ultrasonics, BME280, MQ-135 air index, pan-tilt.
-- `jetson/jetson_keyboard_drive.py`: keyboard teleop with ultrasonic slow-down/stop,
-  side clearance, spike/dropout filtering, gentle braking, camera keys. The person
-  uses it today; keep its keys and behaviour unless asked.
+- `ros2/rover_bridge`: the whole rover with one command, `ros2 launch rover_bridge rover.launch.py`
+  = bridge + sensor TF + web control panel (`web_monitor.py`, port 8080) + LCD face
+  (`face_node.py`). The panel starts the modes (`modes.py`: idle / `mapping.launch.py` /
+  `navigation.launch.py map:=`) and the camera (`camera_node.py`, run with the project `.venv`,
+  video on 8081) as separate process groups, logs in `~/rover_logs/mode.log`, `camera.log`.
+  It sets the bridge's speed cap and ultrasonic distances per mode (`PROFILES`).
+- `jetson/jetson_keyboard_drive.py`: keyboard teleop without ROS, kept for troubleshooting the
+  boards (with ultrasonic safety and camera keys); keep its keys and behaviour unless asked.
+- The person wants all testing/troubleshooting and simulation code kept (lidar_test, lcd_test,
+  ircut_test, keyboard_sim, bridge_sim, `sim:=true` modes), and everything inside this project
+  (no paths into ~/Documents/Rover, the old ObjectDetection/LCD folders).
 
 ## Rules
 
@@ -37,8 +45,11 @@ is `/dev/ttyUSB0`.
   that port starts/stops the LiDAR motor).
 - Compile firmware with `arduino-cli` (FQBNs in `docs/hardware.md`; ESP32 with USB CDC **off**, it talks over its UART/COM port) before asking the
   person to flash; upload only when they agree, with the port checked first.
-- Test Python changes offline with `tests/keyboard_sim.py` (fake boards) where possible,
-  and add a simulation mode for new behaviour.
+- Test Python changes offline (`tests/bridge_sim.py`, `tests/keyboard_sim.py`) and in simulation:
+  `ros2 launch rover_bridge rover.launch.py sim:=true port:=8091 map_dir:=<tmp> log_dir:=<tmp>`
+  with `ROS_DOMAIN_ID=78` (test map_dir/log_dir keep the real `~/maps/last_map` and logs untouched).
+  Add a simulation mode for new behaviour. The page can be checked with headless Firefox
+  (`firefox --headless --screenshot`; delay the load with an iframe + a slow image).
 - The person is a student; explain steps plainly and briefly. They write the report
   themselves: help with data and analysis, not by writing report text for them.
 
@@ -84,19 +95,34 @@ is `/dev/ttyUSB0`.
   root copy in /usr/local/lib/rover, config /etc/rover-wifi.conf, install `tools/install_wifi_setup.sh`):
   setup page on port 80, fallback hotspot `Rover-orion` at 10.42.0.1 after 45 s without Wi-Fi.
   Never start the hotspot while the person works over SSH on Wi-Fi: it cuts them off. `--sim` to test.
+- YOLO: `.venv/` (PyTorch + Ultralytics, `--system-site-packages` for the system OpenCV with
+  GStreamer, TensorRT, NumPy 1.26 and rclpy) and `models/yolo26s.engine` are in the project but
+  not in git; `tools/setup_yolo_venv.sh` recreates them. Never let pip install opencv-python or
+  NumPy 2 into it. The camera is CSI (`nvarguscamerasrc`, one program at a time); IR-cut = pin 7.
+- LCD: ILI9341 on SPI1 (`/dev/spidev0.0`), RES/DC pins 29/31 need `lcd-pinmux.service` (also pin 7);
+  only one program may use it (the face node, or `tools/lcd_test.py` with the rover stopped).
+- The panel and teleops send `/cmd_vel` only while driving (+ one zero on release), so they never
+  fight Nav2. The face follows `/rover/activity` (JSON mode + nav status from the panel) and takes
+  manual commands on `/face/command` (JSON: mood / scene / auto / follow; panel Face card).
+  Faces for robot events (eyes.py): focused (goal driving), scanning (mapping), dizzy (Find
+  position), scared (ultrasonic stop), confused (failed goal), love (person), sick (air alarm).
+- Panel page: views Map / Camera / Split / Float (floating, draggable, resizable camera window,
+  saved in localStorage); Clear removes path, plan and air dots from the map (CSV kept). The
+  page is read from disk on every load (edits need only a browser refresh; Python edits need a
+  rover restart). The camera stream connects only once `/camera/status` arrives (live).
+- `lcd-pinmux.service` in /etc was the old one without pin 7 (IR-cut did not click) until the
+  person reinstalls `tools/lcd-pinmux.service` (sudo).
 - LiDAR mounting: its 0° marking = robot front, but `sllidar_ros2` publishes ROS angle =
   180° − LiDAR angle, so the `laser` frame is turned 180° (`lidar_yaw_deg` default 180).
 
 ## Next task
 
-Command cheat sheet for the person: `docs/ros_manual.md`; full setup with diagrams: `docs/setup_guide.md` (keep both current).
-Sections 1–4 of `docs/next_steps.md` are done (ROS 2 Jazzy, LiDAR, ESP32 `odom` line flashed,
-`ros2/rover_bridge` written; offline tests `tests/bridge_sim.py` and `sim:=true` pass).
-Bridge tested on a stand and on the floor (9 Dec). First real map saved:
-`~/maps/floor_20261209_0436` (one room, 3.8 × 3.65 m). `navigation.launch.py` (AMCL + Nav2 RPP
-+ web page with rooms/STOP/click goals, runs logged to `~/rover_logs/nav_*.csv`) passes in
-simulation (`tests/make_sim_map.py` + `sim:=true`); next: first real go-to-room runs, then
-map the demo corridor with 2–3 rooms. Simulation runs write fake air/nav logs to
-`~/rover_logs`: delete those (air values 1.050,24.5,55.0,1009.8), keep the person's. Ask the person for the
-measurements listed at the end of `docs/calibration.md` (wheelbase, track, LiDAR position)
-when they are needed.
+Docs: `docs/ros_manual.md` (commands), `docs/setup_guide.md` (setup with diagrams),
+`docs/camera.md`, `docs/lcd.md` (keep all current). Study notes (Claude Doc):
+https://claude.ai/artifact/8aXeFGjMaZ4fpVkMt988s3.
+Done: ROS 2 Jazzy, LiDAR, bridge (stand and floor tests 9 Dec), first real map
+`~/maps/floor_20261209_0436` (one room, 3.8 × 3.65 m), navigation (simulation), web control
+panel with modes/maps/driving/camera/face (14 Dec, simulation + real camera and LCD).
+Next: first real go-to-room runs, map the demo corridor with 2–3 rooms, camera detection with
+the lights off, report data (`docs/report_data.md`). Simulation runs write fake air/nav logs:
+use a test log_dir, or delete those in `~/rover_logs` (air values 1.050,24.5,55.0,1009.8).

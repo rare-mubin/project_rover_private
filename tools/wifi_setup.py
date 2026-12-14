@@ -30,7 +30,6 @@ import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
 
 HOTSPOT_CON = "Rover-Hotspot"
 HOTSPOT_IP = "10.42.0.1"
@@ -364,6 +363,7 @@ class Manager:
             reason = "wrong password?" if re.search(r"[Ss]ecrets|802-1X|password", err) else err[-160:]
             self.last = {"ok": False, "msg": f"could not join {ssid}: {reason}"}
             log(self.last["msg"])
+            log(f"NetworkManager said: {err[-300:]}")
             if previous and previous != HOTSPOT_CON and self.nm.up(previous):
                 return
             self.start_hotspot(was_hotspot and self.manual_hotspot, "connect failed")
@@ -420,6 +420,12 @@ PAGE = """<!DOCTYPE html>
 <main>
  <div id="busy" class="msg busy" style="display:none"></div>
  <div id="last" class="msg" style="display:none"></div>
+ <div class="card" id="pinCard" style="display:none"><h2>Rover PIN</h2>
+  <p class="hint">Needed for Connect, Forget and Hotspot when you are not on the rover's hotspot.
+   It is the rover's own hotspot password (on the Jetson: <code>sudo grep PASSWORD /etc/rover-wifi.conf</code>),
+   not a Wi-Fi network's password. It is remembered in this browser once accepted.</p>
+  <input id="pin" type="password" placeholder="Rover PIN" autocomplete="off">
+ </div>
  <div class="card"><h2>Now</h2>
   <div class="row"><span>Mode</span><b id="mode">…</b></div>
   <div class="row"><span>Network</span><span id="net">–</span></div>
@@ -430,7 +436,6 @@ PAGE = """<!DOCTYPE html>
   <input id="ssid" placeholder="Network name" autocomplete="off">
   <input id="pw" type="password" placeholder="Password (empty for open or saved networks)" autocomplete="off">
   <label class="hint"><input type="checkbox" id="showpw" style="width:auto"> show password</label>
-  <input id="pin" type="password" placeholder="Rover PIN (the hotspot password)" style="display:none">
   <button id="go">Connect</button>
   <button class="alt" id="cancel">Cancel</button>
   <p class="hint" id="formHint"></p>
@@ -452,12 +457,23 @@ let S = null, onHotspot = location.hostname === "10.42.0.1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const bars = s => "▂▄▆█".slice(0, Math.max(1, Math.ceil(s / 25)));
+function showPin() {               // the PIN card, at the top, focused
+  $("pinCard").style.display = "block"; window.scrollTo(0, 0); $("pin").focus();
+}
+if (!onHotspot && !localStorage.pin) $("pinCard").style.display = "block";
 async function post(path, body) {
   if (!onHotspot) body.pin = $("pin").value || localStorage.pin || "";
   try {
     const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
     const j = await r.json();
-    if (!j.ok) alert(j.msg); else if (body.pin) localStorage.pin = body.pin;
+    if (!j.ok) {
+      if (/PIN/.test(j.msg)) {            // wrong PIN: forget it and ask again
+        delete localStorage.pin; $("pin").value = ""; showPin();
+      }
+      alert(j.msg);
+    } else if (body.pin && path !== "/scan") {
+      localStorage.pin = body.pin; $("pinCard").style.display = "none";   // accepted: hide it
+    }   // only a checked PIN
     return j.ok;
   } catch (e) { return true; }      // the phone lost the rover: expected when the Wi-Fi changes
 }
@@ -465,7 +481,6 @@ function openForm(ssid, secure) {
   $("form").style.display = "block"; $("ssid").value = ssid || ""; $("pw").value = "";
   $("ssid").readOnly = !!ssid; $("pw").style.display = secure === false ? "none" : "block";
   $("formTitle").textContent = ssid ? "Connect to " + ssid : "Other network";
-  $("pin").style.display = onHotspot || localStorage.pin ? "none" : "block";
   $("formHint").textContent = S && S.mode === "hotspot"
     ? `The hotspot turns off now and your phone disconnects. Then join "${ssid || "that network"}" with the phone and open http://${S.host}.local. If it fails, the hotspot "${S.hotspot.ssid}" is back within a minute.`
     : `The rover leaves "${S ? S.network : ""}". If the new network fails, it goes back.`;
@@ -570,11 +585,16 @@ def make_handler(mgr, pin, port):
             path = self.path.split("?")[0]
             if path == "/scan":                  # only reads: no PIN needed
                 return self.reply(*mgr.rescan())
-            if not self.from_hotspot() and str(body.get("pin", "")) != pin:
-                return self.reply(False, "wrong or missing PIN (the hotspot password)")
+            given = str(body.get("pin", ""))
+            if not self.from_hotspot() and given != pin:
+                why = "no PIN given" if not given else "PIN does not match"
+                log(f"refused {path} from {self.client_address[0]}: {why}")
+                return self.reply(False, f"{why}. The PIN is the rover's own hotspot password "
+                                  "(HOTSPOT_PASSWORD in /etc/rover-wifi.conf), not the Wi-Fi password.")
             if path == "/connect":
                 ssid = str(body.get("ssid", "")).strip()
                 pw = str(body.get("password", ""))
+                log(f"connect request for {ssid!r} from {self.client_address[0]}")
                 if not 1 <= len(ssid.encode()) <= 32:
                     return self.reply(False, "network name must be 1..32 bytes")
                 if pw and not 8 <= len(pw) <= 63:

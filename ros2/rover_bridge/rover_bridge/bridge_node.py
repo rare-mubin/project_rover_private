@@ -205,17 +205,22 @@ class RoverBridge(Node):
 
     # ------------------------------------------------------------ commands
     def on_set_params(self, params):
-        """'ros2 param set /rover_bridge max_pct 70.0' changes the speed cap at once.
-        (Other parameters are only read at start: changing them later has no effect.)"""
+        """Change the speed cap and the ultrasonic distances while running, e.g.
+        'ros2 param set /rover_bridge max_pct 70.0'. The control panel sets them for each mode.
+        (Other parameters are only read at start.)"""
         from rcl_interfaces.msg import SetParametersResult
-        for prm in params:
-            if prm.name == "max_pct":
-                if not 5.0 <= float(prm.value) <= 100.0:
-                    return SetParametersResult(successful=False, reason="max_pct must be 5..100")
-        for prm in params:
-            if prm.name == "max_pct":
-                self.max_pct = float(prm.value)
-                self.get_logger().info(f"speed cap now {self.max_pct:.0f} %")
+        new = {"max_pct": self.max_pct, "stop_cm": self.gate.stop_cm,
+               "slow_cm": self.gate.slow_cm, "side_cm": self.gate.side_cm}
+        new.update({p.name: float(p.value) for p in params if p.name in new})
+        if not 5.0 <= new["max_pct"] <= 100.0:
+            return SetParametersResult(successful=False, reason="max_pct must be 5..100")
+        if not 0 < new["stop_cm"] < new["slow_cm"] or new["side_cm"] < 0:
+            return SetParametersResult(successful=False, reason="need 0 < stop_cm < slow_cm, side_cm >= 0")
+        if any(p.name in new for p in params):
+            self.max_pct = new["max_pct"]
+            self.gate.stop_cm, self.gate.slow_cm, self.gate.side_cm = new["stop_cm"], new["slow_cm"], new["side_cm"]
+            self.get_logger().info(f"speed cap {self.max_pct:.0f} %, ultrasonic stop/slow/side "
+                                   f"{new['stop_cm']:.0f}/{new['slow_cm']:.0f}/{new['side_cm']:.0f} cm")
         return SetParametersResult(successful=True)
 
     def on_cmd_vel(self, msg):

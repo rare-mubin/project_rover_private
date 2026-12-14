@@ -5,7 +5,7 @@
 | Part | Notes |
 | --- | --- |
 | NVIDIA Jetson Orin Nano Super Dev Kit | L4T R39 (Ubuntu 24.04, ROS 2 Jazzy); runs in 15 W mode so far |
-| Waveshare IMX219-160 IR-CUT camera | Night vision with IR LEDs, 162° lens, CSI; on the pan-tilt head |
+| Waveshare IMX219-160 IR-CUT camera | Night vision with IR LEDs, 160° lens, CSI (CAM0); on the pan-tilt head; IR-cut filter on header pin 7 (`camera.md`) |
 | Slamtec RPLIDAR A1M8 | USB adapter → `/dev/ttyUSB0`, 115200 baud; mounted on top, scan plane about 18 cm above the floor |
 | ESP32-S3 DevKitC-1 N16R8 | Motor controller; UART/COM port (CH343, `1a86 USB Single Serial`) → `/dev/ttyACM*` |
 | 2 × Cytron MDD10A Rev2.0 | Dual motor drivers, PWM/DIR inputs, 3.3 V logic OK |
@@ -18,6 +18,7 @@
 | MQ-135 module | Smoke / air quality (relative index). The MQ-7 is not used for now |
 | 2 × SG90/MG90S servos + pan-tilt bracket | Aim the camera |
 | LM2596 buck converter | 5.0 V rail for the UNO's sensors and servos |
+| 3.2" ILI9341 SPI LCD (320 × 240) | Robot face; on the Jetson's 40-pin header (`lcd.md`) |
 
 ## ESP32-S3 pins (`mecanum_pid.ino`)
 
@@ -51,6 +52,18 @@ Spare pins: 38–42, 47, 48. Avoid 19/20 (USB), 26–37 (flash/PSRAM), 0/3/45/46
 | BME280 SDA / SCL | header SDA/SCL (= A4/A5) **or** Qwiic; both are tried | **3.3 V only** |
 
 Spare: A1–A3, D11, D13. LM2596 GND → UNO GND.
+
+## Jetson 40-pin header (LCD and camera)
+
+| Part | Header pins (BOARD numbering) |
+| --- | --- |
+| LCD GND / VCC | 6 / 2 (5 V: the LCD board has its own 3.3 V regulator) |
+| LCD SCL / SDA / CS | 23 (SPI1 clock) / 19 (SPI1 MOSI) / 24 (SPI1 CS0 → `/dev/spidev0.0`) |
+| LCD RES / DC | 29 / 31 (need `lcd-pinmux.service` at boot) |
+| LCD BLK | 17 (3.3 V) or unconnected |
+| Camera IR-cut IO | 7 (HIGH = night, filter out; also set by `lcd-pinmux.service`) |
+
+Free for later: avoid pins 3/5 (I2C), 13/16/18/22 (SPI3). Details: `lcd.md`, `camera.md`.
 
 ## Power
 

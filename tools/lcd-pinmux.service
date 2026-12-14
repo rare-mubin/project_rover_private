@@ -1,0 +1,13 @@
+[Unit]
+Description=Set Jetson header pins 29, 31 (LCD RES/DC) and 7 (IR-cut) to GPIO output
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/busybox devmem 0x2430068 w 0x08
+ExecStart=/usr/bin/busybox devmem 0x2430070 w 0x08
+ExecStart=/usr/bin/busybox devmem 0x2448030 w 0x08
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

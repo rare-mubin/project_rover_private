@@ -34,6 +34,7 @@ flowchart LR
   MQ["MQ-135 air sensor"]
   SRV["2 × servos<br/>camera pan-tilt"]
   PH["Phone / laptop"]
+  LCD["3.2&quot; ILI9341 LCD<br/>robot face"]
 
   PB -->|"15 V DC jack"| J
   LI --> B6 -->|"motor power"| MDD
@@ -43,7 +44,8 @@ flowchart LR
   J ---|"USB /dev/ttyACM0"| ESP
   J ---|"USB /dev/ttyACM1"| UNO
   J ---|"USB /dev/ttyUSB0"| LID
-  J ---|"CSI"| CAM
+  J ---|"CSI · IR-cut pin 7"| CAM
+  J ---|"SPI1 · pins 29/31"| LCD
   J -. "Wi-Fi: web pages" .- PH
 
   ESP -->|"PWM + DIR"| MDD --> MOT
@@ -71,47 +73,51 @@ flowchart TB
     UNO["UNO: uno_sensors.ino<br/>ultrasonic · air · servos"]
   end
 
-  subgraph JET["Jetson: ROS 2 Jazzy"]
+  subgraph ALWAYS["Jetson: rover.launch.py (one command)"]
     BR["rover_bridge (ours)<br/>serial ↔ ROS · odometry · safety gate"]
-    LD["sllidar_ros2<br/>LiDAR driver"]
     TF["static TF<br/>sensor positions"]
-    SLAM["slam_toolbox<br/>(mapping mode)"]
-    AMCL["AMCL + map_server<br/>(navigation mode)"]
-    NAV["Nav2<br/>planner · RPP controller ·<br/>costmaps · smoother"]
-    TEL["teleop (ours)<br/>keyboard"]
-    WEB["web_monitor (ours)<br/>port 8080"]
+    WEB["web_monitor (ours)<br/>control panel, port 8080<br/>starts the modes + camera"]
+    FACE["face (ours)<br/>LCD face"]
   end
 
-  subgraph SVC["System services (ours)"]
+  subgraph MODES["Started by the panel (one mode at a time)"]
+    LD["sllidar_ros2<br/>LiDAR driver"]
+    SLAM["slam_toolbox<br/>(mapping)"]
+    NAV["AMCL + Nav2<br/>(navigation)"]
+    CAM["camera_node (ours, .venv)<br/>YOLO · video port 8081"]
+  end
+
+  subgraph SVC["System services"]
     HOLD["lidar-motor-hold"]
-    WIFI["wifi-setup<br/>port 80 · fallback hotspot"]
+    PIN["lcd-pinmux"]
+    WIFI["wifi-setup<br/>port 80 · hotspot"]
   end
 
   ESP <-->|"serial: v / O lines"| BR
   UNO <-->|"serial: U / A lines, look"| BR
-  HOLD -. "keeps motor off when idle" .- LD
-
-  BR -->|"/odom · TF odom→base_link · /imu"| SLAM & AMCL & NAV
-  BR -->|"/ultrasonic/*"| NAV
-  LD -->|"/scan"| SLAM & AMCL & NAV
-  TF --> SLAM & AMCL & NAV
-  SLAM -->|"/map · TF map→odom"| WEB
-  AMCL -->|"TF map→odom · /amcl_pose"| NAV
-  TEL -->|"/cmd_vel"| BR
+  BR -->|"/odom · TF · /imu · /ultrasonic/*"| SLAM & NAV
+  LD -->|"/scan"| SLAM & NAV
+  TF --> SLAM & NAV
+  SLAM -->|"/map"| WEB
   NAV -->|"/cmd_vel"| BR
-  WEB -->|"goals · Find position · speed"| NAV
+  WEB -->|"/cmd_vel (driving by hand) · goals"| BR & NAV
+  WEB -->|"/rover/activity · /face/command"| FACE
+  CAM -->|"/detections"| FACE
   BR -->|"/air/* · /safety/status"| WEB
-  PHONE["Phone / laptop browser"] --> WEB & WIFI
+  FACE -->|"/face/image"| WEB
+  HOLD -. "LiDAR motor off when idle" .- LD
+  PIN -. "pins for LCD + IR-cut" .- FACE
+  PHONE["Phone / laptop browser"] --> WEB & CAM & WIFI
 ```
 
-Only one of mapping (slam_toolbox) and navigation (AMCL + Nav2) runs at a time; the bridge,
-LiDAR and web page run in both.
+One command starts the bridge, sensor frames, panel and face. The panel then runs one mode at a
+time (idle = nothing more, mapping, or navigation) and the camera when switched on.
 
 ### Order of the setup
 
 ```mermaid
 flowchart LR
-  A["2 Build &<br/>wire"] --> B["3 Flash<br/>boards"] --> C["4 Jetson<br/>OS + ROS"] --> D["5 Build<br/>rover_bridge"] --> E["6 Services"]
+  A["2 Build &<br/>wire"] --> B["3 Flash<br/>boards"] --> C["4 Jetson<br/>OS + ROS"] --> D["5 Build<br/>rover_bridge"] --> E["6 Services,<br/>LCD, camera"]
   E --> F["7 Calibrate<br/>& test"] --> G["8 Make<br/>a map"] --> H["9 Rooms &<br/>navigate"]
 ```
 
@@ -194,12 +200,13 @@ Run `colcon build` again only after adding a program or changing `setup.py`.
 **Check (no robot needed):**
 ```bash
 /usr/bin/python3 tests/bridge_sim.py                             # all tests pass
-ros2 launch rover_bridge bridge.launch.py sim:=true              # fake robot; Ctrl+C to stop
+ros2 launch rover_bridge rover.launch.py sim:=true map_dir:=/tmp/simmaps log_dir:=/tmp/simlogs
+# then http://<jetson>:8080 shows the fake robot (no map yet: "Start mapping"); Ctrl+C to stop
 ```
 
 ---
 
-## 6. Install the two services
+## 6. Services, LCD and camera
 
 **LiDAR motor off when idle.**
 1. Edit `tools/lidar-motor-hold.service` if your user or project path differs (`User=`, `ExecStart=`).
@@ -214,9 +221,23 @@ ros2 launch rover_bridge bridge.launch.py sim:=true              # fake robot; C
 sudo bash tools/install_wifi_setup.sh 'choose-a-password'
 ```
 
+**LCD (robot face):** enable SPI1 with jetson-io, keep the camera overlay, install the pin service
+and `spidev` (all in `lcd.md`, sections 2–4):
+```bash
+sudo cp tools/lcd-pinmux.service /etc/systemd/system/ && sudo systemctl enable --now lcd-pinmux
+python3 tools/lcd_test.py                # colours, text, frame rate
+```
+
+**Camera and object detection:** camera overlay in `extlinux.conf` (`camera.md`, section 2), then
+the project's Python environment and the TensorRT model (internet, about 30–45 min in total):
+```bash
+bash tools/setup_yolo_venv.sh            # .venv with PyTorch + Ultralytics
+bash tools/setup_yolo_venv.sh export     # models/yolo26s.engine (needs models/yolo26s.pt)
+```
+
 **Check:**
-- `systemctl is-active lidar-motor-hold wifi-setup` prints `active` twice.
-- The LiDAR is still.
+- `systemctl is-active lidar-motor-hold wifi-setup lcd-pinmux` prints `active` three times.
+- The LiDAR is still; `lcd_test.py` shows the colours; `ls /dev/video0` exists.
 - `http://<jetson-name>.local` opens the Wi-Fi page from a phone on the same network.
 
 ---
@@ -233,14 +254,11 @@ sudo bash tools/install_wifi_setup.sh 'choose-a-password'
 2. **Your robot's size.** If it differs from ours, put your numbers into the bridge
    (`lx` = half wheelbase, `ly` = half track, `wheel_radius`, in `bridge_node.py` parameters)
    and the footprint in `config/nav2.yaml`.
-3. **Bridge on the stand:**
-   ```bash
-   ros2 launch rover_bridge bridge.launch.py          # terminal 1
-   ros2 run rover_bridge teleop                       # terminal 2
-   ```
-   Check each key: w forward, s back, a/d strafe, q/e rotate.
-   A hand held in front of a sensor makes the status line show the slow-down and the stop.
-4. **On the floor**, slowly (`+`/`-` to set 20–30 %). Watch `ros2 topic echo /odom --once`:
+3. **The whole rover on the stand:** `ros2 launch rover_bridge rover.launch.py start:=idle`, then
+   open `http://<jetson>:8080`. Check each Drive button: ↑ forward, ↓ back, ← → sideways, ⟲ ⟳ turn.
+   A hand held in front of a sensor makes "Safety" show the slow-down and the stop.
+   The LCD shows the face; **Camera** shows the video.
+4. **On the floor**, slowly (speed slider 20–30 %). Watch `ros2 topic echo /odom --once`:
    1 m driven should read close to 1 m.
 
 **Check:**
@@ -252,10 +270,11 @@ sudo bash tools/install_wifi_setup.sh 'choose-a-password'
 
 ## 8. Make a map
 
-1. `ros2 launch rover_bridge mapping.launch.py`
-2. Open `http://<jetson-ip>:8080` on a laptop or phone.
-3. Drive slowly along every wall, turning slowly. Come back to the start at the end.
-4. Press **Save map**. The files go to `~/maps/`.
+1. Start the rover (`ros2 launch rover_bridge rover.launch.py`, or autostart: `sudo bash tools/autostart.sh on`)
+   and open `http://<jetson>:8080`. With no map yet the page offers **Start mapping**; otherwise
+   press **Mapping**.
+2. Drive slowly along every wall (Drive buttons or W A S D), turning slowly. Come back to the start.
+3. Press **Save map**. The files go to `~/maps/`. The page offers to navigate on it.
 
 **Check:** the saved `~/maps/<name>.png` shows straight, single walls, not doubled or bent ones.
 If not, map again, slower.
@@ -264,9 +283,8 @@ If not, map again, slower.
 
 ## 9. Add rooms and navigate
 
-1. Put the robot on the mapped floor, then run
-   `ros2 launch rover_bridge navigation.launch.py` (it uses the newest map).
-2. Web page: press **Find position**. The robot turns once. Wait until Localization says *good*
+1. Put the robot on the mapped floor. **Navigation** (or pick the map and **Load**); wait for *running*.
+2. Press **Find position**. The robot turns once. Wait until Localization says *good*
    and the red LiDAR dots lie on the black walls.
 3. **Add rooms.** Drive to each room spot, facing the way it should arrive. Type a name, then **Add here**.
 4. **Go** next to a room sends the robot there. **STOP** cancels. **Speed** sets 0.08–0.22 m/s.
@@ -280,8 +298,10 @@ If not, map again, slower.
 
 | To change | File or command |
 |---|---|
-| Speed cap | launch `max_pct:=60.0`, or `ros2 param set /rover_bridge max_pct 60.0` |
-| Ultrasonic distances | launch `stop_cm:=` `slow_cm:=` `side_cm:=` (navigation: in `navigation.launch.py`) |
+| Speed cap, ultrasonic distances per mode | `PROFILES` in `rover_bridge/web_monitor.py`; live: `ros2 param set /rover_bridge max_pct 60.0` |
+| What the LCD face does | `rover_bridge/face_node.py`; its moods and scenes: `eyes.py` |
+| Camera flip, model, detection thresholds | `rover_bridge/camera_node.py` (`flip_method`, `model`, `Stabilizer`) |
+| Start mode, autostart | `rover.launch.py start:=...`; `tools/autostart.sh on/off` |
 | Robot size, wheel radius | `bridge_node.py` parameters, `config/nav2.yaml` footprint |
 | LiDAR mounting angle / position | `lidar_yaw_deg`, static TF in `launch/bridge.launch.py` |
 | Map building | `config/slam.yaml` |
@@ -289,4 +309,4 @@ If not, map again, slower.
 | Hotspot name / password | `/etc/rover-wifi.conf`, then `sudo systemctl restart wifi-setup` |
 | Firmware PID, ramps, timeouts | ESP32 serial commands, then `save` (list: `serial_protocol.md`) |
 
-Problems and fixes: `ros_manual.md`, section 10.
+Problems and fixes: `ros_manual.md`, section 12.

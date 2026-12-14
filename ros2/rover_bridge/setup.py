@@ -16,10 +16,11 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    description="Serial bridge between the rover boards and ROS 2",
+    description="The rover: board bridge, web control panel, camera, LCD face",
     license="MIT",
     entry_points={"console_scripts": ["bridge = rover_bridge.bridge_node:main",
                                     "web_monitor = rover_bridge.web_monitor:main",
+                                    "face = rover_bridge.face_node:main",
                                     "teleop = rover_bridge.teleop:main",
                                     "twist_keyboard = rover_bridge.teleop:main_twist"]},
 )

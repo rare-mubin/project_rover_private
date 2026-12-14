@@ -20,3 +20,8 @@ Save raw logs as CSV with the date and settings, plus photos and short videos.
 
 Already measured: drive calibration (`docs/calibration.md`); power-bank runtime 1 h 50 min
 (Jetson 15 W mode + camera + ESP32 + TT motors, about 50 min of driving).
+
+Logged by the rover itself (`~/rover_logs/`): `nav_*.csv` (every go-to-room run: result, time,
+recoveries, final position and heading error) and `air_*.csv` (air samples with positions).
+The control panel shows the camera's FPS and inference time (for "Detection in the dark") and
+saves map pictures (`~/maps/<name>.png`, for "Map accuracy").

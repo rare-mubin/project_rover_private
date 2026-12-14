@@ -4,3 +4,8 @@ build/
 install/
 log/
 *.csv
+# big local files: the YOLO Python environment and models (tools/setup_yolo_venv.sh recreates them)
+.venv/
+models/*.engine
+models/*.pt
+models/*.onnx

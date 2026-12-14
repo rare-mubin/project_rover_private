@@ -3,70 +3,144 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rover monitor</title>
+<title>Rover control</title>
 <style>
-  :root { --bg:#f4f5f7; --panel:#fff; --text:#1d2330; --muted:#677083; --line:#dfe2e8;
+  :root { --bg:#f4f5f7; --panel:#fff; --text:#1d2330; --muted:#677083; --line:#dfe2e8; --blue:#2a5bd7;
           --ok:#1f8a4c; --warn:#b26a00; --bad:#c62828; }
-  * { box-sizing: border-box; }
+  * { box-sizing:border-box; }
   body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--text);
          background:var(--bg); display:flex; height:100vh; }
-  #view { flex:1; position:relative; min-width:0; }
+  #view { flex:1; position:relative; min-width:0; display:flex; }
+  #mapBox, #camBox { position:relative; flex:1; min-width:0; min-height:0; }
+  #camBox { background:#111; display:flex; align-items:center; justify-content:center; }
+  #camImg { max-width:100%; max-height:100%; object-fit:contain; display:block; }
+  #camMsg { color:#bbb; position:absolute; }
+  #view.v-map #camBox, #view.v-cam #mapBox { display:none; }
+  #camBar { display:none; }
+  #view.v-float #camBox { position:absolute; z-index:5; top:60px; right:16px; width:480px; height:300px;
+                          min-width:200px; min-height:140px; resize:both; overflow:hidden; border-radius:8px;
+                          box-shadow:0 4px 18px #0006; padding-top:28px; }
+  #view.v-float #camBar { display:flex; position:absolute; top:0; left:0; right:0; height:28px; align-items:center;
+                          gap:4px; padding:0 6px; background:#222; color:#ddd; font-size:12px; cursor:move; user-select:none; }
+  #camBar span { flex:1; } #camBar button { padding:1px 7px; font-size:12px; background:#333; color:#eee; border-color:#444; }
+  #camBox img { width:100%; height:100%; }
+  #view.v-split #camBox { border-left:2px solid #fff; }
   canvas { width:100%; height:100%; display:block; background:#cdcdcd; cursor:grab; }
-  canvas:active { cursor:grabbing; }
+  .vsep { width:1px; background:var(--line); margin:0 2px; }
   #tools { position:absolute; top:10px; left:10px; display:flex; gap:6px; flex-wrap:wrap; }
   #toast { position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:7px 10px;
            border-radius:6px; background:var(--panel); border:1px solid var(--line); display:none; }
   #toast.ok { display:block; border-color:var(--ok); } #toast.bad { display:block; border-color:var(--bad); }
-  #hint { position:absolute; top:50px; left:10px; padding:5px 9px; border-radius:6px; background:#2a5bd7;
+  #hint { position:absolute; top:50px; left:10px; padding:5px 9px; border-radius:6px; background:var(--blue);
           color:#fff; display:none; }
-  .nav-only { display:none; } body.nav .nav-only { display:revert; }
-  #stopBtn { width:100%; margin-top:8px; padding:10px; font-weight:700; background:var(--bad); color:#fff;
-             border-color:var(--bad); }
+  #nomap { position:absolute; inset:0; display:none; align-items:center; justify-content:center; }
+  #nomap div { background:var(--panel); padding:20px 24px; border-radius:10px; text-align:center;
+               box-shadow:0 2px 12px #0003; max-width:320px; }
+  aside { width:340px; background:var(--panel); border-left:1px solid var(--line); padding:12px 14px;
+          overflow-y:auto; }
+  h1 { font-size:16px; margin:0 0 8px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:2px 0; }
+  .row span:last-child { font-variant-numeric:tabular-nums; text-align:right; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .small { font-size:12px; color:var(--muted); }
+  button, a.btn, select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px;
+                          background:var(--panel); color:var(--text); cursor:pointer; text-decoration:none; }
+  button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  button:disabled { opacity:.5; cursor:default; }
+  .seg { display:flex; gap:4px; } .seg button { flex:1; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  input[type=range] { width:100%; }
+  input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; flex:1; min-width:0; }
+  #stopBtn { width:100%; margin-top:8px; padding:10px; font-weight:700; background:var(--bad); color:#fff; border-color:var(--bad); }
+  .pad { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; user-select:none; touch-action:none; }
+  .pad button { padding:12px 0; font-size:18px; }
+  .pad button.held { background:var(--blue); color:#fff; }
   #rooms .room { display:flex; align-items:center; gap:6px; padding:3px 0; }
   #rooms .room span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #rooms .room button { padding:3px 9px; }
-  #spd { width:100%; margin:4px 0 0; }
-  .addroom { display:flex; gap:6px; margin-top:6px; }
-  .addroom input { flex:1; min-width:0; font:inherit; padding:5px 7px; border:1px solid var(--line); border-radius:6px; }
-  button, a.btn { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:6px;
-                  background:var(--panel); color:var(--text); cursor:pointer; text-decoration:none; }
-  button.on { background:#2a5bd7; color:#fff; border-color:#2a5bd7; }
-  aside { width:280px; background:var(--panel); border-left:1px solid var(--line); padding:14px;
-          overflow-y:auto; }
-  h1 { font-size:16px; margin:0 0 10px; }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
-  .row { display:flex; justify-content:space-between; padding:2px 0; }
-  .row span:last-child { font-variant-numeric:tabular-nums; }
-  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
-  #safety { padding:6px 8px; border-radius:6px; background:#eef6f0; }
-  #safety.active { background:#fff4e0; }
+  #faceImg { width:160px; margin:0 auto; border-radius:6px; background:#111; display:block; }
   .legend { height:10px; border-radius:3px; margin:4px 0 2px;
             background:linear-gradient(90deg, hsl(120,70%,42%), hsl(60,85%,45%), hsl(0,75%,48%)); }
-  .small { font-size:12px; color:var(--muted); }
+  #safety { padding:6px 8px; border-radius:6px; background:#eef6f0; margin-top:6px; }
+  #safety.active { background:#fff4e0; }
   #alerts div { color:var(--bad); font-size:12px; }
-  @media (max-width: 700px) { body { flex-direction:column; } aside { width:auto; height:40vh; border-left:0;
-                                border-top:1px solid var(--line); } }
+  .only { display:none; }
+  body.m-navigation .nav-only, body.m-mapping .map-only, body.cam-on .cam-only { display:block; }
+  @media (max-width:760px) { body { flex-direction:column; height:auto; } #view { height:60vh; flex:none; }
+                             #view.v-split { flex-direction:column; } #view.v-split #camBox { border-left:0; border-top:2px solid #fff; }
+                             aside { width:auto; border-left:0; border-top:1px solid var(--line); } }
 </style>
 </head>
 <body>
-<div id="view">
-  <canvas id="c"></canvas>
+<div id="view" class="v-map">
+  <div id="mapBox">
+    <canvas id="c"></canvas>
+    <div id="nomap"><div><h1>No map yet</h1>
+      <p>Drive the robot around in mapping mode to make the first map, then save it.</p>
+      <button class="on" onclick="setMode('mapping')">Start mapping</button></div></div>
+  </div>
+  <div id="camBox"><div id="camBar"><span>Camera · drag to move, corner to resize</span>
+      <button id="camBig" title="full view">⤢</button><button id="camClose" title="close">×</button></div>
+    <img id="camImg" alt=""><span id="camMsg">Camera off</span></div>
   <div id="tools">
+    <button id="vMap" class="on">Map</button><button id="vCam">Camera</button><button id="vSplit">Split</button><button id="vFloat">Float</button>
+    <span class="vsep"></span>
     <button id="fit">Fit map</button>
     <button id="follow">Follow robot</button>
     <button id="airBtn" class="on">Air dots</button>
-    <button id="saveBtn">Save map</button>
-    <button id="pointBtn" class="nav-only">Go to point</button>
-    <button id="findBtn" class="nav-only">Find position</button>
+    <button id="clearBtn" title="clear the path, plan and air dots from the map">Clear</button>
+    <button id="pointBtn" class="only nav-only">Go to point</button>
+    <button id="findBtn" class="only nav-only">Find position</button>
+    <button id="saveBtn" class="only map-only">Save map</button>
   </div>
   <div id="hint"></div>
   <div id="toast"></div>
 </div>
 <aside>
-  <h1>Rover monitor</h1>
-  <div id="safety">Safety: ok</div>
+  <h1>Rover control</h1>
 
-  <div class="nav-only">
+  <h2>Mode</h2>
+  <div class="seg">
+    <button id="m-idle" onclick="setMode('idle')">Idle</button>
+    <button id="m-mapping" onclick="setMode('mapping')">Mapping</button>
+    <button id="m-navigation" onclick="setMode('navigation')">Navigation</button>
+  </div>
+  <div class="row" style="margin-top:6px"><span>Map</span>
+    <span><select id="mapSel"></select> <button onclick="setMode('navigation', $('mapSel').value)">Load</button></span></div>
+  <div class="row"><span>Status</span><span id="modeStatus">–</span></div>
+  <p class="small">Idle: only driving by hand (LiDAR off). Mapping: build a new map, then Save map.
+    Navigation: drive to rooms on the selected map.</p>
+
+  <h2>Drive</h2>
+  <div class="pad" id="pad">
+    <button data-d="1,1,0">↖</button><button data-d="1,0,0">↑</button><button data-d="1,-1,0">↗</button>
+    <button data-d="0,1,0">←</button><button id="stopDrive" title="stop">■</button><button data-d="0,-1,0">→</button>
+    <button data-d="-1,1,0">↙</button><button data-d="-1,0,0">↓</button><button data-d="-1,-1,0">↘</button>
+    <button data-d="0,0,1" title="turn left">⟲</button><span></span><button data-d="0,0,-1" title="turn right">⟳</button>
+  </div>
+  <div class="row"><span>Speed</span><span id="drvVal">30 %</span></div>
+  <input id="drvSpd" type="range" min="10" max="60" step="5" value="30">
+  <p class="small">Hold a button, or keys W/S forward/back, A/D sideways, Q/E turn. The bridge's
+    ultrasonic stop still applies. During navigation, driving by hand takes over until you let go.</p>
+
+  <h2>Camera</h2>
+  <div class="grid2">
+    <button id="camBtn">Camera off</button>
+    <button id="detBtn" disabled>Detection off</button>
+    <button id="nightBtn" disabled>Day</button>
+    <a class="btn" id="snapBtn" href="#" download>Snapshot</a>
+  </div>
+  <div class="only cam-only" style="margin-top:6px">
+    <div class="row small"><span id="camStats">–</span><span id="camDets"></span></div>
+    <div class="pad" style="grid-template-columns:repeat(5,1fr); margin-top:4px">
+      <button data-look="-10,0">◀</button><button data-look="0,10">▲</button><button data-look="center">●</button>
+      <button data-look="0,-10">▼</button><button data-look="10,0">▶</button>
+    </div>
+    <p class="small">Pan/tilt the camera. The picture is in the main view (Float, Camera or Split);
+      detection boxes are drawn on it.</p>
+  </div>
+
+  <div class="only nav-only">
     <h2>Navigation</h2>
     <div class="row"><span>Localization</span><span id="locQ">–</span></div>
     <div class="row"><span>Status</span><span id="navStatus">idle</span></div>
@@ -74,17 +148,23 @@
     <div class="row"><span>Distance left</span><span id="navDist">–</span></div>
     <div class="row"><span>Speed</span><span id="spdVal">–</span></div>
     <input id="spd" type="range" min="0.08" max="0.22" step="0.01" value="0.15">
-    <div class="row small"><span>slow</span><span id="spdNote"></span><span>fast</span></div>
     <button id="stopBtn">STOP</button>
     <h2>Rooms</h2>
     <div id="rooms"></div>
-    <div class="addroom"><input id="roomName" placeholder="name, e.g. Lab 2" maxlength="30">
+    <div class="row"><input type="text" id="roomName" placeholder="name, e.g. Lab 2" maxlength="30">
       <button id="addRoom">Add here</button></div>
     <p class="small">"Add here" saves where the robot is now, facing the way it faces.</p>
   </div>
 
+  <h2>Face</h2>
+  <img id="faceImg" alt="robot face">
+  <div class="row" style="margin-top:6px"><span>Face</span><select id="faceSel"></select></div>
+  <div id="sceneBtns" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px"></div>
+  <p class="small">"Follow the robot" = the face reacts to what the robot does. A mood keeps that
+    face; a scene button plays a short animation once.</p>
+
   <h2>Robot</h2>
-  <div class="row"><span>Frame</span><span id="frame">–</span></div>
+  <div id="safety">Safety: ok</div>
   <div class="row"><span>Position</span><span id="pos">–</span></div>
   <div class="row"><span>Heading</span><span id="hdg">–</span></div>
 
@@ -108,10 +188,12 @@
 </aside>
 
 <script>
-const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const $ = id => document.getElementById(id);
+const cv = $("c"), ctx = cv.getContext("2d");
 let S = null, mapImg = null, mapVersion = -1, lastOk = 0;
 let view = { scale: 80, cx: 0, cy: 0 };        // pixels per metre; world point at the canvas centre
-let follow = false, showAir = true, fitted = false;
+let follow = false, showAir = true, fitted = false, fittedMap = false;
+let clickMode = null, clickDrag = null;
 
 function resize() {
   const r = window.devicePixelRatio || 1;
@@ -119,9 +201,9 @@ function resize() {
   ctx.setTransform(r, 0, 0, r, 0, 0); draw();
 }
 window.addEventListener("resize", resize);
-
 const W = () => cv.clientWidth, H = () => cv.clientHeight;
 const toPx = (x, y) => [W() / 2 + (x - view.cx) * view.scale, H() / 2 - (y - view.cy) * view.scale];
+const toWorld = (px, py) => [view.cx + (px - W() / 2) / view.scale, view.cy - (py - H() / 2) / view.scale];
 
 function fit() {
   const m = S && S.map;
@@ -142,7 +224,7 @@ function draw() {
   ctx.clearRect(0, 0, W(), H());
   if (!S) return;
   const m = S.map;
-  if (m && mapImg && S.pose && m.frame === S.pose.frame) {
+  if (m && mapImg) {
     const [px, py] = toPx(m.x0, m.y0 + m.h * m.res);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(mapImg, px, py, m.w * m.res * view.scale, m.h * m.res * view.scale);
@@ -197,54 +279,82 @@ function draw() {
   }
 }
 
+
 function setAge(id, age, okBelow) {
-  const el = document.getElementById(id);
+  const el = $(id);
   if (age === null || age === undefined) { el.textContent = "none"; el.className = "bad"; return; }
   el.textContent = age < 1 ? "live" : age.toFixed(0) + " s ago";
   el.className = age < okBelow ? "ok" : (age < okBelow * 3 ? "warn" : "bad");
 }
 
 function panel() {
+  const M = S.mode, C = S.camera;
+  // mode
+  document.body.className = `m-${M.mode}` + (C.on ? " cam-on" : "");
+  for (const m of ["idle", "mapping", "navigation"]) $("m-" + m).className = M.mode === m ? "on" : "";
+  const st = $("modeStatus");
+  st.textContent = M.mode + (M.map ? ` · ${M.map}` : "") + ` · ${M.status}`;
+  st.className = M.status === "running" ? "ok" : M.status.startsWith("stopped") ? "bad" : "warn";
+  const mapsKey = M.maps.join("|");
+  if (mapsKey !== panel.mapsKey) {
+    panel.mapsKey = mapsKey;
+    $("mapSel").innerHTML = M.maps.length ? M.maps.map(n => `<option>${n.replace(/[<>&]/g, "")}</option>`).join("")
+                                          : "<option value=''>no maps yet</option>";
+  }
+  if (document.activeElement !== $("mapSel")) $("mapSel").value = M.map || M.last_map;
+  $("nomap").style.display = M.maps.length === 0 && M.mode !== "mapping" ? "flex" : "none";
+  // robot
   const p = S.pose;
-  document.getElementById("frame").textContent = p ? p.frame : "no position yet";
-  document.getElementById("pos").textContent = p ? `${p.x.toFixed(2)}, ${p.y.toFixed(2)} m` : "–";
-  document.getElementById("hdg").textContent = p ? `${(p.th * 180 / Math.PI).toFixed(0)}°` : "–";
-  const a = S.air, idx = document.getElementById("aidx");
+  $("pos").textContent = p ? `${p.x.toFixed(2)}, ${p.y.toFixed(2)} m (${p.frame})` : "–";
+  $("hdg").textContent = p ? `${(p.th * 180 / Math.PI).toFixed(0)}°` : "–";
+  const sf = $("safety");
+  sf.textContent = "Safety: " + (S.safety || "ok"); sf.className = S.safety ? "active" : "";
+  // air
+  const a = S.air, idx = $("aidx");
   idx.textContent = a.index !== undefined ? a.index.toFixed(2) : "–";
   idx.className = a.index === undefined ? "" : a.index >= 2 ? "bad" : a.index >= 1.5 ? "warn" : "ok";
-  document.getElementById("temp").textContent = a.temp !== undefined ? `${a.temp.toFixed(1)} °C` : "–";
-  document.getElementById("hum").textContent = a.hum !== undefined ? `${a.hum.toFixed(0)} %` : "–";
-  document.getElementById("hpa").textContent = a.hpa !== undefined ? `${a.hpa.toFixed(1)} hPa` : "–";
-  document.getElementById("nsamples").textContent = S.air_samples.length;
-  document.getElementById("alerts").innerHTML = S.alerts.map(t => `<div>${t.replace(/[<>&]/g, "")}</div>`).join("");
-  const sf = document.getElementById("safety");
-  sf.textContent = "Safety: " + (S.safety || "ok"); sf.className = S.safety ? "active" : "";
-  document.body.classList.toggle("nav", !!S.allow_commands);
+  $("temp").textContent = a.temp !== undefined ? `${a.temp.toFixed(1)} °C` : "–";
+  $("hum").textContent = a.hum !== undefined ? `${a.hum.toFixed(0)} %` : "–";
+  $("hpa").textContent = a.hpa !== undefined ? `${a.hpa.toFixed(1)} hPa` : "–";
+  $("nsamples").textContent = S.air_samples.length;
+  $("alerts").innerHTML = S.alerts.map(t => `<div>${t.replace(/[<>&]/g, "")}</div>`).join("");
+  // camera
+  $("camBtn").textContent = C.on ? "Camera on" : "Camera off"; $("camBtn").className = C.on ? "on" : "";
+  $("detBtn").disabled = $("nightBtn").disabled = !C.on;
+  $("detBtn").textContent = C.detect ? "Detection on" : "Detection off"; $("detBtn").className = C.detect ? "on" : "";
+  $("nightBtn").textContent = C.night ? "Night" : "Day"; $("nightBtn").className = C.night ? "on" : "";
+  const camUrl = `http://${location.hostname}:8081`;
+  if (C.on && C.live && !streaming) {           // connect once the camera sends pictures
+    streaming = true; $("camImg").src = camUrl + "/stream?" + Date.now();
+  }
+  if (!C.on && streaming) { streaming = false; $("camImg").removeAttribute("src"); }
+  $("camMsg").textContent = !C.on ? "Camera off: press Camera in the side panel" : !C.live ? "Camera starting…" : "";
+  $("camMsg").style.display = C.on && C.live && streaming ? "none" : "block";
+  if (C.on !== panel.camOn && (C.on || panel.camOn !== undefined))   // camera on: show it; off: map only
+    setView(C.on ? (view_ === "map" ? "float" : view_) : "map");
+  panel.camOn = C.on;
+  $("snapBtn").href = camUrl + "/snapshot.jpg";
+  $("camStats").textContent = !C.on ? "–" : !C.live ? "starting…"
+    : `${(C.fps || 0).toFixed(1)} FPS` + (C.detect ? ` · ${(C.infer_ms || 0).toFixed(0)} ms` : "") + (C.model ? ` · ${C.model}` : "");
+  $("camDets").textContent = Object.entries(C.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ");
+  // navigation
   if (S.loc) {
-    const q = document.getElementById("locQ"), L = S.loc;
+    const q = $("locQ"), L = S.loc;
     q.textContent = L.std_xy === null ? "no estimate yet" : `${L.quality} (±${L.std_xy.toFixed(2)} m, ±${L.std_yaw_deg.toFixed(0)}°)`;
     q.className = { good: "ok", fair: "warn", poor: "bad" }[L.quality] || "";
   }
-  if (S.nav) {
-    const st = document.getElementById("navStatus");
-    st.textContent = S.nav.status;
-    st.className = { arrived: "ok", driving: "warn", sending: "warn", failed: "bad", rejected: "bad" }[S.nav.status] || "";
-    document.getElementById("navTarget").textContent = S.nav.target || "–";
-    document.getElementById("navDist").textContent =
-      S.nav.status === "driving" && S.nav.dist !== null ? `${S.nav.dist.toFixed(2)} m · ${S.nav.time} s` : "–";
-  }
-  if (S.nav_speed) {
-    const v = S.nav_speed.v, sl = document.getElementById("spd");
-    if (!spdDragging) sl.value = v;
-    if (!spdDragging) document.getElementById("spdVal").textContent = spdText(v);
-    document.getElementById("spdNote").textContent = S.nav_speed.note;
-  }
-  const roomsKey = JSON.stringify(S.rooms || []);
+  const ns = $("navStatus");
+  ns.textContent = S.nav.status;
+  ns.className = { arrived: "ok", driving: "warn", sending: "warn", failed: "bad", rejected: "bad" }[S.nav.status] || "";
+  $("navTarget").textContent = S.nav.target || "–";
+  $("navDist").textContent = S.nav.status === "driving" && S.nav.dist !== null ? `${S.nav.dist.toFixed(2)} m · ${S.nav.time} s` : "–";
+  if (!spdDragging) { $("spd").value = S.nav_speed.v; $("spdVal").textContent = spdText(S.nav_speed.v) + " " + S.nav_speed.note; }
+  const roomsKey = JSON.stringify(S.rooms);
   if (roomsKey !== panel.roomsKey) {
     panel.roomsKey = roomsKey;
-    const box = document.getElementById("rooms");
-    box.innerHTML = (S.rooms || []).length ? "" : '<p class="small">No rooms yet.</p>';
-    for (const r of S.rooms || []) {
+    const box = $("rooms");
+    box.innerHTML = S.rooms.length ? "" : '<p class="small">No rooms yet.</p>';
+    for (const r of S.rooms) {
       const div = document.createElement("div"); div.className = "room";
       const label = document.createElement("span"); label.textContent = r.name;
       const go = document.createElement("button"); go.textContent = "Go";
@@ -254,7 +364,20 @@ function panel() {
       div.append(label, go, del); box.append(div);
     }
   }
+  const F = S.face_ctl, faceKey = F.moods.join() + F.scenes.join();
+  if (faceKey !== panel.faceKey) {                 // build the face controls once
+    panel.faceKey = faceKey;
+    $("faceSel").innerHTML = `<option value="follow">Follow the robot</option><option value="auto">Own scenes</option>` +
+      F.moods.map(m => `<option value="${m}">${m}</option>`).join("");
+    $("sceneBtns").innerHTML = "";
+    for (const sc of F.scenes) {
+      const b = document.createElement("button"); b.textContent = sc; b.style.padding = "3px 7px";
+      b.onclick = () => post("/face", { scene: sc }); $("sceneBtns").append(b);
+    }
+  }
+  if (document.activeElement !== $("faceSel")) $("faceSel").value = F.mode;
   setAge("ageScan", S.age.scan, 1); setAge("ageMap", S.age.map, 10); setAge("ageAir", S.age.air, 3);
+  if (M.mode === "navigation" && S.map) { $("ageMap").textContent = "saved map"; $("ageMap").className = "ok"; }
 }
 
 async function poll() {
@@ -263,39 +386,175 @@ async function poll() {
     S = await r.json(); lastOk = Date.now();
     if (S.map && S.map.version !== mapVersion) {
       const img = new Image();
-      img.onload = () => { mapImg = img; if (!fitted) { fitted = true; fit(); } draw(); };
+      img.onload = () => { mapImg = img; if (!fittedMap) { fittedMap = true; fit(); } draw(); };
       img.src = "/map.png?v=" + S.map.version;
       mapVersion = S.map.version;
     }
-    if (!fitted && !S.map && S.pose) { fitted = true; fit(); }
+    if (!S.map && mapImg) { mapImg = null; fittedMap = false; }      // mode changed: old map gone
+    if (!fitted && S.pose) { fitted = true; fit(); }
     if (follow && S.pose) { view.cx = S.pose.x; view.cy = S.pose.y; }
     panel(); draw();
   } catch (e) { /* the Jetson is not reachable: shown below */ }
-  const web = document.getElementById("ageWeb"), lost = (Date.now() - lastOk) / 1000;
+  const web = $("ageWeb"), lost = (Date.now() - lastOk) / 1000;
   web.textContent = lost < 2 ? "connected" : "LOST"; web.className = lost < 2 ? "ok" : "bad";
   setTimeout(poll, 250);
 }
+setInterval(() => { if (S && S.face) $("faceImg").src = "/face.jpg?" + Date.now(); }, 500);
 
-// pan and zoom
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(body || {}) });
+    const j = await r.json();
+    if (path !== "/drive") toast(j.msg, j.ok);
+    return j.ok;
+  } catch (err) { toast("Could not reach the Jetson: " + err, false); return false; }
+}
+function toast(text, ok) {
+  const t = $("toast");
+  t.textContent = text; t.className = ok ? "ok" : "bad";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.className = "", 10000);
+}
+
+// ---- mode and maps
+function setMode(mode, map) {
+  if (mode === "mapping" && S && S.mode.mode === "mapping") return;
+  if (S && S.mode.mode !== "idle" && mode !== S.mode.mode &&
+      !confirm(`Switch from ${S.mode.mode} to ${mode}?` + (S.mode.mode === "mapping" ? " An unsaved map is lost." : ""))) return;
+  post("/mode", { mode, map: map || "" });
+}
+$("saveBtn").onclick = async e => {
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  const name = prompt("Save the map as (letters, digits, - and _):",
+    `floor_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`);
+  if (name === null) return;
+  e.target.disabled = true; e.target.textContent = "Saving…";
+  const ok = await post("/save_map", { name });
+  e.target.disabled = false; e.target.textContent = "Save map";
+  if (ok && confirm("Map saved. Switch to navigation on it now?")) {
+    const r = await fetch("/state.json"); const s = await r.json();
+    post("/mode", { mode: "navigation", map: s.mode.maps[0] });
+  }
+};
+
+// ---- driving: buttons and W A S D / Q E, repeated every 0.1 s while held
+const held = new Map();                       // source -> [x, y, turn]
+const KEYS = { w: [1, 0, 0], s: [-1, 0, 0], a: [0, 1, 0], d: [0, -1, 0], q: [0, 0, 1], e: [0, 0, -1] };
+function driveTick() {
+  if (!held.size) return;
+  let x = 0, y = 0, t = 0;
+  for (const [a, b, c] of held.values()) { x += a; y += b; t += c; }
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  post("/drive", { x: clamp(x), y: clamp(y), turn: clamp(t), speed: +$("drvSpd").value });
+}
+setInterval(driveTick, 100);
+$("stopDrive").onclick = () => { held.clear(); post("/drive", { x: 0, y: 0, turn: 0, speed: 10 }); };
+for (const b of document.querySelectorAll("#pad button[data-d]")) {
+  const d = b.dataset.d.split(",").map(Number);
+  b.addEventListener("pointerdown", e => { e.preventDefault(); held.set(b, d); b.classList.add("held"); driveTick(); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"])
+    b.addEventListener(ev, () => { held.delete(b); b.classList.remove("held"); });
+}
+document.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || !KEYS[k] || e.repeat) return;
+  held.set("key" + k, KEYS[k]); driveTick();
+});
+document.addEventListener("keyup", e => held.delete("key" + e.key.toLowerCase()));
+window.addEventListener("blur", () => held.clear());
+$("drvSpd").oninput = () => $("drvVal").textContent = $("drvSpd").value + " %";
+
+// ---- camera and the main view (map / camera / split)
+let streaming = false, view_ = "map";
+$("camImg").onerror = () => { streaming = false; };       // dropped: reconnect on the next poll
+function setView(v) {
+  view_ = v; $("view").className = "v-" + v;
+  for (const [id, n] of [["vMap", "map"], ["vCam", "cam"], ["vSplit", "split"], ["vFloat", "float"]])
+    $(id).className = v === n ? "on" : "";
+  const b = $("camBox"), f = JSON.parse(localStorage.camFloat || "null");   // floating window: last place/size
+  for (const k of ["left", "top", "width", "height"]) b.style[k] = v === "float" && f ? f[k] : "";
+  if (v === "float" && f) b.style.right = "auto"; else b.style.right = "";
+  resize(); if (v !== "cam") fit();
+}
+$("vMap").onclick = () => setView("map");
+$("vCam").onclick = () => setView("cam");
+$("vSplit").onclick = () => setView("split");
+$("vFloat").onclick = () => setView("float");
+$("camBig").onclick = () => setView("cam");
+$("camClose").onclick = () => setView("map");
+// drag the floating window by its bar; remember where it is and how big
+let camDrag = null;
+const saveFloat = () => { const b = $("camBox");
+  localStorage.camFloat = JSON.stringify({ left: b.offsetLeft + "px", top: b.offsetTop + "px",
+                                           width: b.offsetWidth + "px", height: b.offsetHeight + "px" }); };
+$("camBar").addEventListener("pointerdown", e => {
+  if (e.target.tagName === "BUTTON") return;
+  const b = $("camBox"); camDrag = [e.clientX - b.offsetLeft, e.clientY - b.offsetTop];
+  b.style.right = "auto"; $("camBar").setPointerCapture(e.pointerId);
+});
+$("camBar").addEventListener("pointermove", e => {
+  if (!camDrag) return;
+  const b = $("camBox"), v = $("view");
+  b.style.left = Math.max(0, Math.min(v.clientWidth - 60, e.clientX - camDrag[0])) + "px";
+  b.style.top = Math.max(0, Math.min(v.clientHeight - 30, e.clientY - camDrag[1])) + "px";
+});
+$("camBar").addEventListener("pointerup", () => { camDrag = null; saveFloat(); });
+new ResizeObserver(() => { if (view_ === "float" && $("camBox").offsetWidth) saveFloat(); }).observe($("camBox"));
+$("clearBtn").onclick = () => post("/clear_path");
+$("faceSel").onchange = e => {
+  const v = e.target.value;
+  post("/face", v === "follow" ? { follow: true } : v === "auto" ? { auto: true } : { mood: v });
+};
+$("camBtn").onclick = () => post("/camera", { on: !S.camera.on });
+$("detBtn").onclick = () => post("/camera", { detect: !S.camera.detect });
+$("nightBtn").onclick = () => post("/camera", { night: !S.camera.night });
+for (const b of document.querySelectorAll("[data-look]")) b.onclick = () => {
+  if (b.dataset.look === "center") return post("/look", { pan: 90, tilt: 95 });
+  const [dp, dt] = b.dataset.look.split(",").map(Number);
+  post("/look", { pan: S.pan_tilt[0] + dp, tilt: S.pan_tilt[1] + dt });
+};
+
+// ---- navigation
+let spdDragging = false;
+const spdText = v => `${(+v).toFixed(2)} m/s (${Math.round(v / 0.451 * 100)} %)`;
+$("spd").addEventListener("input", () => { spdDragging = true; $("spdVal").textContent = spdText($("spd").value); });
+$("spd").addEventListener("change", async () => { await post("/nav/speed", { v: +$("spd").value }); spdDragging = false; });
+$("stopBtn").onclick = () => post("/nav/cancel");
+$("addRoom").onclick = async () => {
+  const n = $("roomName");
+  if (await post("/rooms/add", { name: n.value })) n.value = "";
+};
+$("findBtn").onclick = () => {
+  if (confirm("Find position: the robot will turn once in place. Is the space around it clear?")) post("/nav/localize");
+};
+// click tool: press the goal, drag the way the robot should face, release
+$("pointBtn").onclick = () => {
+  clickMode = clickMode ? null : "point";
+  $("pointBtn").className = "only nav-only" + (clickMode ? " on" : "");
+  $("hint").textContent = "Press the goal, drag the way the robot should face, release";
+  $("hint").style.display = clickMode ? "block" : "none";
+};
+
+// ---- map view: pan and zoom
 let drag = null;
 const canvasXY = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 cv.addEventListener("mousedown", e => {
   if (clickMode) { const p = canvasXY(e); clickDrag = { start: p, end: p }; return; }
   drag = [e.clientX, e.clientY];
 });
-window.addEventListener("mouseup", e => {
+window.addEventListener("mouseup", () => {
   drag = null;
   if (!clickDrag) return;
   const [a, b] = clickDrag.start, [c, d] = clickDrag.end, [x, y] = toWorld(a, b);
   const th = Math.hypot(c - a, d - b) > 8 ? Math.atan2(-(d - b), c - a) : (S && S.pose ? S.pose.th : 0);
   post("/nav/goal", { x, y, th });
-  clickDrag = null; setMode(clickMode); draw();
+  clickDrag = null; $("pointBtn").click(); draw();
 });
 window.addEventListener("mousemove", e => {
   if (clickDrag) { clickDrag.end = canvasXY(e); draw(); return; }
   if (!drag) return;
   view.cx -= (e.clientX - drag[0]) / view.scale; view.cy += (e.clientY - drag[1]) / view.scale;
-  drag = [e.clientX, e.clientY]; follow = false; document.getElementById("follow").className = ""; draw();
+  drag = [e.clientX, e.clientY]; follow = false; $("follow").className = ""; draw();
 });
 cv.addEventListener("wheel", e => {
   e.preventDefault();
@@ -305,55 +564,9 @@ cv.addEventListener("wheel", e => {
   view.scale = Math.max(5, Math.min(2000, view.scale * k));
   view.cx = wx - (mx - W() / 2) / view.scale; view.cy = wy + (my - H() / 2) / view.scale; draw();
 }, { passive: false });
-document.getElementById("fit").onclick = fit;
-document.getElementById("follow").onclick = e => { follow = !follow; e.target.className = follow ? "on" : ""; };
-async function post(path, body) {
-  try {
-    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify(body || {}) });
-    const j = await r.json(); toast(j.msg, j.ok); return j.ok;
-  } catch (err) { toast("Could not reach the Jetson: " + err, false); return false; }
-}
-// navigation speed slider: shows the value while dragging, sends it on release
-let spdDragging = false;
-const spdText = v => `${(+v).toFixed(2)} m/s (${Math.round(v / 0.451 * 100)} %)`;
-const spd = document.getElementById("spd");
-spd.addEventListener("input", () => { spdDragging = true; document.getElementById("spdVal").textContent = spdText(spd.value); });
-spd.addEventListener("change", async () => { await post("/nav/speed", { v: +spd.value }); spdDragging = false; });
-document.getElementById("stopBtn").onclick = () => post("/nav/cancel");
-document.getElementById("addRoom").onclick = async () => {
-  const n = document.getElementById("roomName");
-  if (await post("/rooms/add", { name: n.value })) n.value = "";
-};
-// click tools: press where the robot should be, drag the way it should face, release
-let clickMode = null, clickDrag = null;
-function setMode(m) {
-  clickMode = clickMode === m ? null : m;
-  document.getElementById("pointBtn").className = "nav-only" + (clickMode === "point" ? " on" : "");
-  const h = document.getElementById("hint");
-  h.textContent = clickMode === "point" ? "Press the goal, drag the way the robot should face, release" : "";
-  h.style.display = clickMode ? "block" : "none";
-}
-document.getElementById("pointBtn").onclick = () => setMode("point");
-document.getElementById("findBtn").onclick = () => {
-  if (confirm("Find position: the robot will turn once in place. Is the space around it clear?")) post("/nav/localize");
-};
-const toWorld = (px, py) => [view.cx + (px - W() / 2) / view.scale, view.cy - (py - H() / 2) / view.scale];
-function toast(text, ok) {
-  const t = document.getElementById("toast");
-  t.textContent = text; t.className = ok ? "ok" : "bad";
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.className = "", 12000);
-}
-document.getElementById("saveBtn").onclick = async e => {
-  const d = new Date(), z = n => String(n).padStart(2, "0");
-  const name = prompt("Save the map as (letters, digits, - and _):",
-    `floor_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`);
-  if (name === null) return;
-  e.target.disabled = true; e.target.textContent = "Saving…";
-  await post("/save_map", { name });
-  e.target.disabled = false; e.target.textContent = "Save map";
-};
-document.getElementById("airBtn").onclick = e => { showAir = !showAir; e.target.className = showAir ? "on" : ""; draw(); };
+$("fit").onclick = fit;
+$("follow").onclick = e => { follow = !follow; e.target.className = follow ? "on" : ""; };
+$("airBtn").onclick = e => { showAir = !showAir; e.target.className = showAir ? "on" : ""; draw(); };
 
 resize(); poll();
 </script>
