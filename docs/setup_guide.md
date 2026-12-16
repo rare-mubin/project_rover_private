@@ -16,7 +16,7 @@ The diagrams use Mermaid: GitHub and VS Code (with a Mermaid extension) draw the
 flowchart LR
   subgraph PWR["Power"]
     PB["USB-C PD power bank 30 W<br/>PD trigger set to 15 V"]
-    LI["3S Li-ion pack 12.6 V<br/>fuse + main switch"]
+    LI["3S Li-ion pack 12.6 V<br/>BMS + main switch"]
     B6["6 V buck converter"]
     B5["LM2596 buck 5.0 V"]
   end

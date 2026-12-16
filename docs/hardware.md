@@ -71,7 +71,7 @@ Free for later: avoid pins 3/5 (I2C), 13/16/18/22 (SPI3). Details: `lcd.md`, `ca
 10,000 mAh USB-C PD power bank (30 W) ── PD trigger set to 15 V ──► Jetson DC jack (9–20 V input)
                                                                     └─ USB: ESP32, UNO, LiDAR, camera
 3S Li-ion pack (EVE INR18650-35V cells, 3S BMS, 12.6 V full)
-   ├─ fuse + main switch ── 6 V buck converter ──► 2 × MDD10A motor power
+   ├─ main switch ── 6 V buck converter ──► 2 × MDD10A motor power   (no fuse: the 3S BMS limits current)
    └─ LM2596 5.0 V ──► UNO's sensors, MQ-135 heater, servos
 ```
 

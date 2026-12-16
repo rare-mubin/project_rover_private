@@ -89,6 +89,7 @@
     <button id="follow">Follow robot</button>
     <button id="airBtn" class="on">Air dots</button>
     <button id="clearBtn" title="clear the path, plan and air dots from the map">Clear</button>
+    <button id="measBtn" title="click two points on the map to measure the distance">Measure</button>
     <button id="pointBtn" class="only nav-only">Go to point</button>
     <button id="findBtn" class="only nav-only">Find position</button>
     <button id="saveBtn" class="only map-only">Save map</button>
@@ -264,6 +265,17 @@ function draw() {
     const [a, b] = clickDrag.start, [c, d] = clickDrag.end;
     ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(a, b, 7, 0, 7); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+  }
+  if (meas.length) {                          // Measure tool: points and the distance between them
+    ctx.strokeStyle = "#f59e0b"; ctx.fillStyle = "#f59e0b"; ctx.lineWidth = 3;
+    const px = meas.map(([x, y]) => toPx(x, y));
+    ctx.beginPath(); px.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke();
+    for (const [a, b] of px) { ctx.beginPath(); ctx.arc(a, b, 5, 0, 7); ctx.fill(); }
+    if (meas.length === 2) {
+      const d = Math.hypot(meas[1][0] - meas[0][0], meas[1][1] - meas[0][1]);
+      ctx.font = "700 15px system-ui, sans-serif"; ctx.fillStyle = "#000";
+      ctx.fillText(`${d.toFixed(2)} m`, (px[0][0] + px[1][0]) / 2 + 8, (px[0][1] + px[1][1]) / 2 - 8);
+    }
   }
   ctx.fillStyle = "#e0262f";
   for (const [x, y] of S.scan) { const [a, b] = toPx(x, y); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
@@ -501,6 +513,12 @@ $("camBar").addEventListener("pointermove", e => {
 $("camBar").addEventListener("pointerup", () => { camDrag = null; saveFloat(); });
 new ResizeObserver(() => { if (view_ === "float" && $("camBox").offsetWidth) saveFloat(); }).observe($("camBox"));
 $("clearBtn").onclick = () => post("/clear_path");
+let measuring = false, meas = [];
+$("measBtn").onclick = () => {
+  measuring = !measuring; meas = []; $("measBtn").className = measuring ? "on" : "";
+  $("hint").textContent = "Measure: click two points on the map (zoom in for precision). Click Measure again to stop.";
+  $("hint").style.display = measuring ? "block" : "none"; draw();
+};
 $("faceSel").onchange = e => {
   const v = e.target.value;
   post("/face", v === "follow" ? { follow: true } : v === "auto" ? { auto: true } : { mood: v });
@@ -539,6 +557,15 @@ $("pointBtn").onclick = () => {
 let drag = null;
 const canvasXY = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 cv.addEventListener("mousedown", e => {
+  if (measuring) {
+    const p = toWorld(...canvasXY(e));
+    meas = meas.length === 2 ? [p] : [...meas, p];
+    if (meas.length === 2) {
+      const d = Math.hypot(meas[1][0] - meas[0][0], meas[1][1] - meas[0][1]);
+      toast(`Distance ${d.toFixed(3)} m  (from ${meas[0].map(v => v.toFixed(2))} to ${meas[1].map(v => v.toFixed(2))})`, true);
+    }
+    draw(); return;
+  }
   if (clickMode) { const p = canvasXY(e); clickDrag = { start: p, end: p }; return; }
   drag = [e.clientX, e.clientY];
 });
